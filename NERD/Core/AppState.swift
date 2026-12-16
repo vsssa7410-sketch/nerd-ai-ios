@@ -9,6 +9,7 @@ final class AppState {
     var pdfChunks: [String] = []
     var pdfName: String?
     var voiceEnabled = true
+    var personality: PersonalityMode = .sarcastic
     var banner: String?
     var isBusy = false
 
@@ -20,6 +21,10 @@ final class AppState {
         turns = HistoryStore.load()
         if UserDefaults.standard.object(forKey: "voiceEnabled") != nil {
             voiceEnabled = UserDefaults.standard.bool(forKey: "voiceEnabled")
+        }
+        if let raw = UserDefaults.standard.string(forKey: "personalityMode"),
+           let mode = PersonalityMode(rawValue: raw) {
+            personality = mode
         }
         router.start()
         Task { await router.loadStoredModel() }
@@ -50,7 +55,12 @@ final class AppState {
         let history = Array(turns.dropLast())
         let chunks = pdfChunks
         Task {
-            let reply = await router.answer(history: history, user: trimmed, chunks: chunks)
+            let reply = await router.answer(
+                history: history,
+                user: trimmed,
+                chunks: chunks,
+                system: personality.prompt
+            )
             turns.append(Turn(role: .assistant, text: reply))
             HistoryStore.save(turns)
             banner = router.lastError
@@ -133,6 +143,11 @@ final class AppState {
         }
         await router.loadModel()
         banner = router.mlx.status
+    }
+
+    func setPersonality(_ mode: PersonalityMode) {
+        personality = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: "personalityMode")
     }
 
     func setVoiceEnabled(_ enabled: Bool) {

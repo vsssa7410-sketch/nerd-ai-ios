@@ -100,12 +100,12 @@ final class OfflineMLXBrain {
         #endif
     }
 
-    func answer(user: String, context: String?, history: [Turn]) async throws -> String {
+    func answer(user: String, context: String?, history: [Turn], instructions: String = Persona.system) async throws -> String {
         #if targetEnvironment(simulator)
         throw MLXBrainError.unavailable
         #elseif canImport(MLXLLM) && canImport(MLXLMCommon) && canImport(MLXHuggingFace) && canImport(HuggingFace) && canImport(Tokenizers)
         guard let engine else { throw MLXBrainError.notLoaded }
-        return try await engine.complete(prompt(user: user, context: context, history: history), instructions: Persona.system)
+        return try await engine.complete(prompt(user: user, context: context, history: history), instructions: instructions)
         #else
         throw MLXBrainError.unavailable
         #endif

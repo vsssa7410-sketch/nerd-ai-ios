@@ -50,9 +50,10 @@ final class BrainRouter {
         refreshMode()
     }
 
-    func answer(history: [Turn], user: String, chunks: [String]) async -> String {
+    func answer(history: [Turn], user: String, chunks: [String], system: String? = nil) async -> String {
         lastError = nil
         let cleanedUser = user.trimmingCharacters(in: .whitespacesAndNewlines)
+        let instructions = system ?? Persona.system
         if mode == .online {
             let context = fallback.context(for: cleanedUser, chunks: chunks, characterLimit: 6000)
             do {
@@ -60,7 +61,7 @@ final class BrainRouter {
                     history: history,
                     user: cleanedUser,
                     context: context,
-                    system: nil,
+                    system: instructions,
                     maxTokens: 500
                 )
                 return present(raw)
@@ -71,7 +72,7 @@ final class BrainRouter {
         if mlx.isLoaded {
             let context = fallback.context(for: cleanedUser, chunks: chunks, characterLimit: 1500)
             do {
-                let raw = try await mlx.answer(user: cleanedUser, context: context, history: history)
+                let raw = try await mlx.answer(user: cleanedUser, context: context, history: history, instructions: instructions)
                 return present(raw)
             } catch {
                 lastError = "Qwen3 споткнулся. Включаю лёгкий режим."

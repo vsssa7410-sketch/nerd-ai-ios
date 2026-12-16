@@ -52,6 +52,24 @@ final class BrainTests: XCTestCase {
         XCTAssertTrue(ExamGen.prompt(chunks: ["текст документа"], count: 3).contains("3"))
     }
 
+    func testPulpitisLessonFacts() {
+        XCTAssertEqual(PulpitisLesson.scenes.count, 5)
+        XCTAssertEqual(PulpitisLesson.checks.count, 2)
+        XCTAssertEqual(PulpitisLesson.checks[0].correctIndex, 1)
+        XCTAssertEqual(PulpitisLesson.checks[1].correctIndex, 1)
+        let joined = PulpitisLesson.scenes.map(\.narration).joined(separator: " ").lowercased()
+        XCTAssertTrue(joined.contains("пульп"))
+        XCTAssertTrue(joined.contains("очаговый"))
+        XCTAssertTrue(joined.contains("диффузный"))
+        XCTAssertFalse(joined.contains("инсулин"))
+        let periodont = PulpitisLesson.groundedAnswer(for: "Это воспаление периодонта?")
+        XCTAssertTrue(periodont?.contains("периодонтит") == true)
+        let distress = PulpitisLesson.groundedAnswer(for: "мне плохо, останови")
+        XCTAssertTrue(distress?.contains("Без шуток") == true)
+        XCTAssertEqual(PersonalityMode.sarcastic.rawValue, "sarcastic")
+        XCTAssertTrue(PersonalityMode.unfiltered.prompt.contains("не по адресу человека") || PersonalityMode.unfiltered.prompt.contains("не в адрес человека"))
+    }
+
     private func pdfData(_ text: String) -> Data {
         let renderer = UIGraphicsPDFRenderer(bounds: CGRect(x: 0, y: 0, width: 612, height: 792))
         return renderer.pdfData { context in

@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     var onDone: (() -> Void)?
+    var onProgress: ((Double) -> Void)?
 
     private let synth = AVSpeechSynthesizer()
     /// Touched from the synthesizer callback, which is not the main actor.
@@ -17,8 +18,8 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     @discardableResult
-    func speak(_ text: String) -> Bool {
-        let clean = Self.spoken(text)
+    func speak(_ text: String, maxCharacters: Int = 700) -> Bool {
+        let clean = Self.spoken(text, limit: maxCharacters)
         guard !clean.isEmpty else { return false }
         stop()
         let session = AVAudioSession.sharedInstance()
@@ -45,6 +46,19 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         liveUtterance = nil
         if synth.isSpeaking {
             synth.stopSpeaking(at: .immediate)
+        }
+    }
+
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer,
+        willSpeakRangeOfSpeechString characterRange: NSRange,
+        utterance: AVSpeechUtterance
+    ) {
+        let total = max(utterance.speechString.utf16.count, 1)
+        let end = characterRange.location + characterRange.length
+        let progress = min(1, max(0, Double(end) / Double(total)))
+        Task { @MainActor in
+            self.onProgress?(progress)
         }
     }
 
@@ -78,15 +92,15 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    private static func spoken(_ text: String) -> String {
+    private static func spoken(_ text: String, limit: Int) -> String {
         var spoken = text
         for mark in ["**", "*", "#", "`", "_"] {
             spoken = spoken.replacingOccurrences(of: mark, with: "")
         }
         spoken = spoken.replacingOccurrences(of: "\n", with: " ")
         spoken = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard spoken.count > 700 else { return spoken }
-        let head = String(spoken.prefix(700))
+        guard spoken.count > limit else { return spoken }
+        let head = String(spoken.prefix(limit))
         if let dot = head.lastIndex(of: ".") {
             return String(head[...dot])
         }

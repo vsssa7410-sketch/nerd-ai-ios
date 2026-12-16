@@ -2,6 +2,7 @@ import Observation
 import SwiftUI
 
 struct SettingsView: View {
+    var embedded = false
     @Environment(AppState.self) private var app
     @Environment(\.dismiss) private var dismiss
 
@@ -65,6 +66,20 @@ struct SettingsView: View {
                     Text("Первая загрузка качает модель один раз. Дальше она остаётся на телефоне и поднимается сама, без интернета и без кнопки.")
                 }
 
+                Section("Характер") {
+                    Picker("Интенсивность", selection: Binding(
+                        get: { app.personality },
+                        set: { app.setPersonality($0) }
+                    )) {
+                        ForEach(PersonalityMode.allCases) { mode in
+                            Text(mode.title).tag(mode)
+                        }
+                    }
+                    Text(app.personality.blurb)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Голос") {
                     Toggle("Озвучивать ответы", isOn: Binding(
                         get: { app.voiceEnabled },
@@ -83,8 +98,10 @@ struct SettingsView: View {
             .navigationTitle("Настройки")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Закрыть") { dismiss() }
+                if !embedded {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Закрыть") { dismiss() }
+                    }
                 }
             }
             .confirmationDialog("Стереть переписку?", isPresented: $confirmClear, titleVisibility: .visible) {
