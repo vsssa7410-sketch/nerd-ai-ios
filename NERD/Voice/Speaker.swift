@@ -27,10 +27,10 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         try? session.setActive(true)
 
         let utterance = AVSpeechUtterance(string: clean)
-        if let voice = AVSpeechSynthesisVoice(language: "ru-RU") {
-            utterance.voice = voice
-        }
-        utterance.rate = 0.52
+        utterance.voice = Self.livelyVoice()
+        utterance.rate = 0.48
+        utterance.pitchMultiplier = 1.03
+        utterance.preUtteranceDelay = 0.05
         ticket += 1
         let ticket = ticket
         mainTicket = ticket
@@ -89,6 +89,20 @@ final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
             self.mainTicket = 0
             self.liveUtterance = nil
             self.onDone?()
+        }
+    }
+
+    private static func livelyVoice() -> AVSpeechSynthesisVoice? {
+        let russian = AVSpeechSynthesisVoice.speechVoices().filter { $0.language.hasPrefix("ru") }
+        let best = russian.max { rank($0.quality) < rank($1.quality) }
+        return best ?? AVSpeechSynthesisVoice(language: "ru-RU")
+    }
+
+    private static func rank(_ quality: AVSpeechSynthesisVoiceQuality) -> Int {
+        switch quality {
+        case .premium: return 3
+        case .enhanced: return 2
+        default: return 1
         }
     }
 

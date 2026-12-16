@@ -12,6 +12,7 @@ final class AppState {
     var personality: PersonalityMode = .sarcastic
     var banner: String?
     var isBusy = false
+    var conversation = false
 
     let router = BrainRouter()
     let stt = SpeechRecognizer()
@@ -36,6 +37,8 @@ final class AppState {
             if self.robotState == .speaking {
                 self.robotState = .idle
             }
+            guard self.conversation, !self.isBusy else { return }
+            Task { await self.listenAgain() }
         }
     }
 
@@ -47,6 +50,7 @@ final class AppState {
             return
         }
         guard !isBusy else { return }
+        let fromConversation = conversation
         isBusy = true
         tts.stop()
         banner = nil
@@ -65,8 +69,15 @@ final class AppState {
             HistoryStore.save(turns)
             banner = router.lastError
             isBusy = false
+            if fromConversation && !conversation {
+                robotState = .idle
+                return
+            }
             if voiceEnabled, tts.speak(reply) {
                 robotState = .speaking
+            } else if conversation {
+                robotState = .idle
+                Task { await listenAgain() }
             } else {
                 robotState = .idle
             }
@@ -74,27 +85,39 @@ final class AppState {
     }
 
     func startVoice() {
+        if conversation {
+            conversation = false
+            stt.stop(deliver: false)
+            tts.stop()
+            if robotState == .listening || robotState == .speaking {
+                robotState = .idle
+            }
+            banner = nil
+            return
+        }
         guard !isBusy else {
             banner = "Подожди, я ещё думаю."
             return
         }
-        Task {
-            if stt.isListening {
-                stt.stop(deliver: true)
-                if robotState == .listening { robotState = .idle }
-                return
+        conversation = true
+        tts.stop()
+        Task { await listenAgain() }
+    }
+
+    private func listenAgain() async {
+        guard conversation, !isBusy, !stt.isListening else { return }
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        guard conversation, !isBusy, !stt.isListening else { return }
+        let ok = await stt.start()
+        if ok {
+            robotState = .listening
+            banner = "Говори. Замолчь на пять секунд — отвечу и снова слушаю."
+        } else {
+            conversation = false
+            if robotState != .thinking {
+                robotState = .idle
             }
-            tts.stop()
-            let ok = await stt.start()
-            if ok {
-                robotState = .listening
-                banner = nil
-            } else {
-                if robotState != .thinking {
-                    robotState = .idle
-                }
-                banner = stt.lastError ?? "Голос не поднялся."
-            }
+            banner = stt.lastError ?? "Голос не поднялся."
         }
     }
 

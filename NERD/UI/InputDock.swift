@@ -34,9 +34,9 @@ struct InputDock: View {
                 UIImpactFeedbackGenerator(style: .soft).impactOccurred()
                 app.startVoice()
             } label: {
-                dockIcon(app.stt.isListening ? "stop.fill" : "mic.fill", filled: true, active: app.stt.isListening)
+                dockIcon(app.conversation ? "waveform" : "mic.fill", filled: true, active: app.conversation)
             }
-            .accessibilityLabel(app.stt.isListening ? "Остановить запись" : "Говорить")
+            .accessibilityLabel(app.conversation ? "Закончить разговор" : "Говорить")
 
             TextField("Спроси NERD", text: $text, axis: .vertical)
                 .lineLimit(1...4)

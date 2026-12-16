@@ -85,6 +85,12 @@ struct SettingsView: View {
                         get: { app.voiceEnabled },
                         set: { app.setVoiceEnabled($0) }
                     ))
+                    Text("Микрофон включается один раз. После паузы в пять секунд NERD отвечает и снова слушает. Повторное нажатие заканчивает разговор.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("Более живой голос — Милена. Настройки iPhone → Универсальный доступ → Контент проговаривания → Голоса → Русский. Скачай улучшенную версию, приложение возьмёт её само.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 Section("История") {

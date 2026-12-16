@@ -19,11 +19,17 @@ final class SpeechRecognizer {
     private var tapOn = false
     private var active = false
     private var listenToken = UUID()
+    private var taskID = UUID()
+    private var silenceGen = 0
+    private var frozen = ""
+    private var live = ""
 
     func start() async -> Bool {
         if active { return true }
         lastError = nil
         transcript = ""
+        frozen = ""
+        live = ""
         guard await Self.authorizeSpeech() else {
             lastError = "Разреши распознавание речи, иначе я не услышу русский."
             return false
@@ -80,8 +86,12 @@ final class SpeechRecognizer {
         active = false
         isListening = false
         listenToken = UUID()
+        silenceGen += 1
+        taskID = UUID()
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         transcript = ""
+        frozen = ""
+        live = ""
         tearDownAudio()
         if deliver, !text.isEmpty {
             onFinal?(text)
@@ -90,7 +100,7 @@ final class SpeechRecognizer {
 
     private func activateSession() throws {
         let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker])
+        try session.setCategory(.playAndRecord, mode: .measurement, options: [.duckOthers, .defaultToSpeaker, .allowBluetoothHFP])
         try session.setActive(true, options: .notifyOthersOnDeactivation)
     }
 
@@ -98,13 +108,6 @@ final class SpeechRecognizer {
         guard AVAudioSession.sharedInstance().inputNumberOfChannels > 0 else {
             throw SpeechStartError.invalidFormat
         }
-        let request = SFSpeechAudioBufferRecognitionRequest()
-        request.shouldReportPartialResults = true
-        request.requiresOnDeviceRecognition = true
-        request.taskHint = .dictation
-        request.addsPunctuation = true
-        self.request = request
-
         let input = audioEngine.inputNode
         let format = input.outputFormat(forBus: 0)
         guard format.channelCount > 0, format.sampleRate > 0 else {
@@ -115,7 +118,6 @@ final class SpeechRecognizer {
             tapOn = false
         }
         let bridge = TapBridge()
-        bridge.request = request
         self.bridge = bridge
         input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in
             bridge.request?.append(buffer)
@@ -123,16 +125,78 @@ final class SpeechRecognizer {
         tapOn = true
         audioEngine.prepare()
         try audioEngine.start()
+        beginTask(token: token, recognizer: recognizer)
+    }
 
+    private func beginTask(token: UUID, recognizer: SFSpeechRecognizer) {
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.shouldReportPartialResults = true
+        request.requiresOnDeviceRecognition = true
+        request.taskHint = .dictation
+        request.addsPunctuation = true
+        self.request = request
+        bridge?.request = request
+
+        let id = UUID()
+        taskID = id
+        let started = Date()
         task = recognizer.recognitionTask(with: request) { [weak self] result, error in
-            _ = error
             let text = result?.bestTranscription.formattedString
             let isFinal = result?.isFinal ?? false
+            let failed = error != nil
             Task { @MainActor in
-                guard let self, self.listenToken == token, self.active else { return }
-                if let text { self.transcript = text }
-                if isFinal { self.finish(deliver: true) }
+                guard let self, self.listenToken == token, self.taskID == id, self.active else { return }
+                if let text { self.absorb(text, isFinal: isFinal) }
+                guard isFinal || failed else { return }
+                let tooFast = Date().timeIntervalSince(started) < 0.4
+                self.rearm(token: token, recognizer: recognizer, delay: tooFast ? 0.8 : 0.15)
             }
+        }
+    }
+
+    private func absorb(_ text: String, isFinal: Bool) {
+        let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { return }
+        live = clean
+        let full = Self.join(frozen, live)
+        if full != transcript {
+            transcript = full
+            armSilence()
+        }
+        if isFinal {
+            frozen = full
+            live = ""
+            transcript = frozen
+        }
+    }
+
+    private func armSilence() {
+        silenceGen += 1
+        let gen = silenceGen
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            guard gen == self.silenceGen, self.active else { return }
+            let text = self.transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return }
+            self.finish(deliver: true)
+        }
+    }
+
+    private func rearm(token: UUID, recognizer: SFSpeechRecognizer, delay: TimeInterval) {
+        task?.cancel()
+        task = nil
+        request?.endAudio()
+        request = nil
+        bridge?.request = nil
+        Task { @MainActor in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
+            guard self.listenToken == token, self.active else { return }
+            if !self.audioEngine.isRunning {
+                try? self.audioEngine.start()
+            }
+            self.beginTask(token: token, recognizer: recognizer)
         }
     }
 
@@ -149,6 +213,13 @@ final class SpeechRecognizer {
         if audioEngine.isRunning {
             audioEngine.stop()
         }
+    }
+
+    private static func join(_ left: String, _ right: String) -> String {
+        if left.isEmpty { return right }
+        if right.isEmpty { return left }
+        if right.hasPrefix(left) { return right }
+        return left + " " + right
     }
 
     private static func authorizeSpeech() async -> Bool {
