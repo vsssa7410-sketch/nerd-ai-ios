@@ -25,10 +25,21 @@ import Tokenizers
 actor MLXEngine {
     private var container: ModelContainer?
 
-    func load(modelId: String) async throws {
+    func load(modelId: String, allowDownload: Bool) async throws {
         if container != nil { return }
-        let configuration = ModelConfiguration(id: modelId)
-        container = try await #huggingFaceLoadModelContainer(configuration: configuration)
+        guard let repo = Repo.ID(rawValue: modelId) else {
+            throw MLXBrainError.unavailable
+        }
+        let patterns = ["*.safetensors", "*.json", "*.jinja"]
+        let directory = try await HubClient.default.downloadSnapshot(
+            of: repo,
+            matching: patterns,
+            localFilesOnly: !allowDownload
+        )
+        container = try await loadModelContainer(
+            from: directory,
+            using: #huggingFaceTokenizerLoader()
+        )
     }
 
     func complete(_ prompt: String, instructions: String) async throws -> String {
@@ -57,25 +68,31 @@ final class OfflineMLXBrain {
         }
     }
 
-    func load() async {
+    func load(allowDownload: Bool) async {
         guard !isLoaded, !isLoading else { return }
         #if targetEnvironment(simulator)
         status = "Симулятор без нужного Metal. Qwen3 включится на iPhone."
         return
         #elseif canImport(MLXLLM) && canImport(MLXLMCommon) && canImport(MLXHuggingFace) && canImport(HuggingFace) && canImport(Tokenizers)
         isLoading = true
-        status = "Качаю и собираю Qwen3. Первая загрузка может занять пару минут."
+        status = allowDownload
+            ? "Качаю Qwen3, если её ещё нет на телефоне. Первый раз около 1 ГБ."
+            : "Поднимаю Qwen3 с телефона. Сеть не нужна."
         let engine = MLXEngine()
         let id = modelId
         do {
-            try await engine.load(modelId: id)
+            try await engine.load(modelId: id, allowDownload: allowDownload)
             self.engine = engine
             isLoaded = true
-            status = "Qwen3 на борту. Можно без сети."
+            status = "Qwen3 на борту. Можно без сети, заново качать не нужно."
             UserDefaults.standard.set(id, forKey: "mlxModelId")
         } catch {
             print("MLX load error:", error)
-            status = "Не вышло загрузить: \(error.localizedDescription)"
+            if allowDownload {
+                status = "Не вышло загрузить: \(error.localizedDescription)"
+            } else {
+                status = "Qwen3 ещё не скачана. Один раз нажми кнопку при интернете, дальше она откроется сама."
+            }
         }
         isLoading = false
         #else
