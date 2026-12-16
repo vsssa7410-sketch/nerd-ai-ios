@@ -22,6 +22,7 @@ final class AppState {
             voiceEnabled = UserDefaults.standard.bool(forKey: "voiceEnabled")
         }
         router.start()
+        Task { await router.loadStoredModel() }
         stt.onFinal = { [weak self] text in
             self?.send(text)
         }
