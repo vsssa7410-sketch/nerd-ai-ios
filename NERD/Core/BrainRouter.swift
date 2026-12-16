@@ -40,8 +40,13 @@ final class BrainRouter {
         }
     }
 
+    func loadStoredModel() async {
+        await mlx.load(allowDownload: false)
+        refreshMode()
+    }
+
     func loadModel() async {
-        await mlx.load()
+        await mlx.load(allowDownload: true)
         refreshMode()
     }
 
