@@ -13,9 +13,11 @@ jobs:
           xcode-version: latest-stable
       - run: brew install xcodegen
       - run: xcodegen generate
+      - run: defaults write com.apple.dt.Xcode IDESkipMacroFingerprintValidation -bool YES
       - run: |
           xcodebuild build -project NERD.xcodeproj -scheme NERD \
             -sdk iphoneos -configuration Release -derivedDataPath build \
+            -skipMacroValidation -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO
       - run: |
           mkdir Payload
