@@ -1,0 +1,8 @@
+build/
+DerivedData/
+.swiftpm/
+.build/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+.DS_Store

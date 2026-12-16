@@ -1,0 +1,95 @@
+import Foundation
+@preconcurrency import AVFoundation
+
+@MainActor
+final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
+    var onDone: (() -> Void)?
+
+    private let synth = AVSpeechSynthesizer()
+    /// Touched from the synthesizer callback, which is not the main actor.
+    nonisolated(unsafe) private var liveUtterance: AVSpeechUtterance?
+    nonisolated(unsafe) private var ticket = 0
+    private var mainTicket = 0
+
+    override init() {
+        super.init()
+        synth.delegate = self
+    }
+
+    @discardableResult
+    func speak(_ text: String) -> Bool {
+        let clean = Self.spoken(text)
+        guard !clean.isEmpty else { return false }
+        stop()
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
+        try? session.setActive(true)
+
+        let utterance = AVSpeechUtterance(string: clean)
+        if let voice = AVSpeechSynthesisVoice(language: "ru-RU") {
+            utterance.voice = voice
+        }
+        utterance.rate = 0.52
+        ticket += 1
+        let ticket = ticket
+        mainTicket = ticket
+        liveUtterance = utterance
+        synth.speak(utterance)
+        scheduleWatchdog(ticket: ticket, length: clean.count)
+        return true
+    }
+
+    func stop() {
+        ticket += 1
+        mainTicket = 0
+        liveUtterance = nil
+        if synth.isSpeaking {
+            synth.stopSpeaking(at: .immediate)
+        }
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        finishIfLive(utterance)
+    }
+
+    nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+        finishIfLive(utterance)
+    }
+
+    private nonisolated func finishIfLive(_ utterance: AVSpeechUtterance) {
+        let ticket = ticket
+        guard liveUtterance === utterance else { return }
+        Task { @MainActor in
+            guard self.mainTicket == ticket else { return }
+            self.mainTicket = 0
+            self.liveUtterance = nil
+            self.onDone?()
+        }
+    }
+
+    private func scheduleWatchdog(ticket: Int, length: Int) {
+        let seconds = max(8, Double(length) * 0.12 + 2)
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            guard self.mainTicket == ticket, !self.synth.isSpeaking else { return }
+            self.mainTicket = 0
+            self.liveUtterance = nil
+            self.onDone?()
+        }
+    }
+
+    private static func spoken(_ text: String) -> String {
+        var spoken = text
+        for mark in ["**", "*", "#", "`", "_"] {
+            spoken = spoken.replacingOccurrences(of: mark, with: "")
+        }
+        spoken = spoken.replacingOccurrences(of: "\n", with: " ")
+        spoken = spoken.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard spoken.count > 700 else { return spoken }
+        let head = String(spoken.prefix(700))
+        if let dot = head.lastIndex(of: ".") {
+            return String(head[...dot])
+        }
+        return head + "."
+    }
+}
